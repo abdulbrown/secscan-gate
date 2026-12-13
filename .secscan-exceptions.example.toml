@@ -1,0 +1,16 @@
+# Example risk-acceptance exceptions file for secscan-gate.
+# Copy to `.secscan-exceptions.toml` in the target repository (or pass via --exceptions).
+#
+# Every exception MUST include all four non-empty fields:
+#   - fingerprint : SHA-256 hex digest from verdict.json / summary.md
+#   - reason      : justification for accepting the risk
+#   - owner       : person or team accountable for remediation
+#   - expires     : expiry date in YYYY-MM-DD format (UTC)
+#
+# Incomplete or expired entries do NOT suppress findings and are reported in the output.
+
+[[exceptions]]
+fingerprint = "0000000000000000000000000000000000000000000000000000000000000000"
+reason = "Example only: temporary risk acceptance while upgrading dependency"
+owner = "appsec-team@example.com"
+expires = "2026-12-31"

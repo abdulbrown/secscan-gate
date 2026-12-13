@@ -1,0 +1,39 @@
+{
+  "version": "1.0.0",
+  "results": [
+    {
+      "check_id": "rules.python-shell-injection",
+      "path": "app.py",
+      "start": { "line": 16, "col": 5, "offset": 300 },
+      "end": { "line": 16, "col": 49, "offset": 344 },
+      "extra": {
+        "message": "Avoid calling subprocess with shell=True and a non-constant command.",
+        "severity": "ERROR",
+        "lines": "    subprocess.run(cmd, shell=True, check=False)"
+      }
+    },
+    {
+      "check_id": "rules.python-requests-verify-false",
+      "path": "app.py",
+      "start": { "line": 24, "col": 12, "offset": 460 },
+      "end": { "line": 24, "col": 52, "offset": 500 },
+      "extra": {
+        "message": "TLS certificate verification is disabled (verify=False).",
+        "severity": "WARNING",
+        "lines": "    return requests.get(url, verify=False, timeout=5)"
+      }
+    },
+    {
+      "check_id": "rules.informational-note",
+      "path": "app.py",
+      "start": { "line": 30, "col": 1, "offset": 520 },
+      "end": { "line": 30, "col": 20, "offset": 540 },
+      "extra": {
+        "message": "Informational SAST note.",
+        "severity": "INFO",
+        "lines": "    pass"
+      }
+    }
+  ],
+  "errors": []
+}

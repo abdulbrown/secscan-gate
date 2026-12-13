@@ -1,0 +1,14 @@
+[build-system]
+requires = []
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "secscan-gate"
+version = "0.1.0"
+description = "Self-built CI/CD security gate wrapping Gitleaks, Trivy, and Opengrep/Semgrep with stdlib-only Python."
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = []
+
+[project.scripts]
+secscan-gate = "secscan_gate.cli:main"

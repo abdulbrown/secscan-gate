@@ -1,0 +1,18 @@
+# Default security gate policy for secscan-gate.
+# Allowed actions: "block", "warn", "ignore".
+
+[gitleaks]
+default_action = "block"
+
+[trivy]
+critical = "block"
+high_with_fix = "block"
+high_without_fix = "warn"
+medium = "warn"
+low = "ignore"
+unknown = "warn"
+
+[sast]
+error = "block"
+warning = "warn"
+info = "ignore"

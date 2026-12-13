@@ -1,0 +1,22 @@
+rules:
+  - id: python-requests-verify-false
+    languages:
+      - python
+    severity: WARNING
+    message: >-
+      TLS certificate verification is disabled (verify=False), exposing connections
+      to man-in-the-middle attacks. Remove verify=False or pass a CA bundle path.
+    metadata:
+      category: security
+      cwe: "CWE-295: Improper Certificate Validation"
+    pattern-either:
+      - pattern: requests.get(..., verify=False, ...)
+      - pattern: requests.post(..., verify=False, ...)
+      - pattern: requests.put(..., verify=False, ...)
+      - pattern: requests.delete(..., verify=False, ...)
+      - pattern: requests.patch(..., verify=False, ...)
+      - pattern: requests.head(..., verify=False, ...)
+      - pattern: requests.request(..., verify=False, ...)
+      - pattern: $SESSION.get(..., verify=False, ...)
+      - pattern: $SESSION.post(..., verify=False, ...)
+      - pattern: $SESSION.request(..., verify=False, ...)

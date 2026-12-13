@@ -1,0 +1,3 @@
+# Intentional vulnerable fixtures and SAST rule test fixtures in this repository.
+tests/fixtures/vulnerable-app/
+rules/*.py

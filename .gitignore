@@ -1,0 +1,8 @@
+.secscan/
+__pycache__/
+*.pyc
+*.pyo
+.venv/
+*.egg-info/
+AGY-PROMPT.md
+PLAN.md

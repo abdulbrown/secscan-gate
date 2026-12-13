@@ -1,0 +1,91 @@
+#!/bin/sh
+# Repo-local pre-push hook for secscan-gate.
+# Designed to be chained after the user's global pre-push guard.
+# Scans:
+#   - secrets across the pushed commit range (gitleaks git --log-opts=<range>)
+#   - dependencies, misconfigurations, and SAST rules on a git archive of the pushed commit
+# Exit codes: 0 pass, 1 blocked by policy, 2 gate error.
+
+set -eu
+
+ZERO_SHA="0000000000000000000000000000000000000000"
+
+REPO_ROOT=$(git rev-parse --show-toplevel)
+HOOK_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+
+# Locate secscan-gate source directory when not installed in site-packages.
+if [ -z "${SECSCAN_GATE_HOME:-}" ] && [ -f "$HOOK_DIR/.secscan-gate-home" ]; then
+    SECSCAN_GATE_HOME=$(cat "$HOOK_DIR/.secscan-gate-home")
+fi
+
+if [ -n "${SECSCAN_GATE_HOME:-}" ] && [ -d "$SECSCAN_GATE_HOME/src" ]; then
+    if [ -n "${PYTHONPATH:-}" ]; then
+        PYTHONPATH="$SECSCAN_GATE_HOME/src:$PYTHONPATH"
+    else
+        PYTHONPATH="$SECSCAN_GATE_HOME/src"
+    fi
+    export PYTHONPATH
+elif [ -d "$REPO_ROOT/src/secscan_gate" ]; then
+    if [ -n "${PYTHONPATH:-}" ]; then
+        PYTHONPATH="$REPO_ROOT/src:$PYTHONPATH"
+    else
+        PYTHONPATH="$REPO_ROOT/src"
+    fi
+    export PYTHONPATH
+fi
+
+if command -v python >/dev/null 2>&1; then
+    PYTHON_BIN="python"
+elif command -v python3 >/dev/null 2>&1; then
+    PYTHON_BIN="python3"
+else
+    echo "secscan-gate WARNING: python not found on PATH; skipping local gate check." >&2
+    exit 0
+fi
+
+REPORT_DIR="$REPO_ROOT/.secscan"
+TMP_DIR=""
+
+cleanup() {
+    if [ -n "$TMP_DIR" ] && [ -d "$TMP_DIR" ]; then
+        rm -rf "$TMP_DIR"
+    fi
+}
+trap cleanup EXIT INT TERM
+
+while read -r local_ref local_sha remote_ref remote_sha; do
+    # Skip empty lines or branch deletions.
+    if [ -z "${local_sha:-}" ] || [ "$local_sha" = "$ZERO_SHA" ]; then
+        continue
+    fi
+
+    if [ "$remote_sha" = "$ZERO_SHA" ] || ! git cat-file -e "$remote_sha" 2>/dev/null; then
+        SCAN_RANGE="$local_sha"
+    else
+        SCAN_RANGE="${remote_sha}..${local_sha}"
+    fi
+
+    TMP_DIR=$(mktemp -d "${TMPDIR:-/tmp}/secscan-prepush.XXXXXX")
+    git archive "$local_sha" | tar -x -C "$TMP_DIR"
+
+    echo "secscan-gate: scanning $local_ref ($SCAN_RANGE)..."
+    set +e
+    "$PYTHON_BIN" -m secscan_gate scan "$TMP_DIR" \
+        --mode local \
+        --git-repo "$REPO_ROOT" \
+        --git-range "$SCAN_RANGE" \
+        --out "$REPORT_DIR"
+    STATUS=$?
+    set -e
+
+    rm -rf "$TMP_DIR"
+    TMP_DIR=""
+
+    if [ "$STATUS" -ne 0 ]; then
+        echo "secscan-gate: push rejected (exit $STATUS). See $REPORT_DIR/summary.md" >&2
+        exit "$STATUS"
+    fi
+done
+
+echo "secscan-gate: push check passed. Report: $REPORT_DIR/summary.md"
+exit 0

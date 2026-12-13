@@ -1,0 +1,75 @@
+#!/bin/sh
+# Server-side Git pre-receive hook for WSL mcpdock bare repositories.
+# Runs secscan-gate in --mode server inside Docker for every pushed ref.
+# Cannot be skipped by clients (--no-verify has no effect on pre-receive).
+# Exit codes: 0 accept push, 1 blocked by policy, 2 gate error (fail closed).
+
+set -eu
+
+ZERO_SHA="0000000000000000000000000000000000000000"
+IMAGE="${SECSCAN_IMAGE:-secscan-gate:local}"
+
+if ! command -v docker >/dev/null 2>&1; then
+    echo "secscan-gate SERVER ERROR: docker command not found; failing closed." >&2
+    exit 2
+fi
+
+SRC_DIR=""
+OUT_DIR=""
+
+cleanup() {
+    if [ -n "$SRC_DIR" ] && [ -d "$SRC_DIR" ]; then
+        rm -rf "$SRC_DIR"
+    fi
+    if [ -n "$OUT_DIR" ] && [ -d "$OUT_DIR" ]; then
+        rm -rf "$OUT_DIR"
+    fi
+}
+trap cleanup EXIT INT TERM
+
+while read -r oldrev newrev refname; do
+    # Skip empty lines or ref deletions.
+    if [ -z "${newrev:-}" ] || [ "$newrev" = "$ZERO_SHA" ]; then
+        continue
+    fi
+
+    SRC_DIR=$(mktemp -d "${TMPDIR:-/tmp}/secscan-srv-src.XXXXXX")
+    OUT_DIR=$(mktemp -d "${TMPDIR:-/tmp}/secscan-srv-out.XXXXXX")
+    chmod 755 "$SRC_DIR"
+    chmod 777 "$OUT_DIR"
+
+    git archive "$newrev" | tar -x -C "$SRC_DIR"
+
+    echo "secscan-gate [server]: scanning $refname ($newrev) with $IMAGE..."
+
+    set +e
+    if [ "${SECSCAN_OFFLINE:-0}" = "1" ]; then
+        docker run --rm --network=none \
+            -v "$SRC_DIR:/src:ro" \
+            -v "$OUT_DIR:/out" \
+            "$IMAGE" scan /src --mode server --out /out --offline
+    else
+        docker run --rm \
+            -v "$SRC_DIR:/src:ro" \
+            -v "$OUT_DIR:/out" \
+            "$IMAGE" scan /src --mode server --out /out
+    fi
+    STATUS=$?
+    set -e
+
+    if [ "$STATUS" -ne 0 ]; then
+        echo "secscan-gate [server]: REJECTED $refname (exit $STATUS)" >&2
+        if [ -f "$OUT_DIR/summary.md" ]; then
+            cat "$OUT_DIR/summary.md" >&2
+        fi
+        cleanup
+        exit "$STATUS"
+    fi
+
+    cleanup
+    SRC_DIR=""
+    OUT_DIR=""
+done
+
+echo "secscan-gate [server]: push accepted."
+exit 0

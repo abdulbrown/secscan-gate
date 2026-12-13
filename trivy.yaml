@@ -1,0 +1,4 @@
+# Skip intentional vulnerable test fixtures when scanning this repository itself.
+scan:
+  skip-dirs:
+    - tests/fixtures/vulnerable-app

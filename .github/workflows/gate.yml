@@ -1,0 +1,98 @@
+name: SecScan Gate
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  gate:
+    name: Security Gate (self-scan)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Build secscan-gate container image
+        run: docker build -f docker/Dockerfile -t secscan-gate:ci .
+
+      - name: Run secscan-gate on repository
+        run: |
+          mkdir -p .secscan
+          chmod 777 .secscan
+          docker run --rm \
+            -v "${{ github.workspace }}:/src:ro" \
+            -v "${{ github.workspace }}/.secscan:/out" \
+            secscan-gate:ci scan /src --mode ci --out /out
+
+      - name: Publish Markdown summary
+        if: always()
+        run: |
+          if [ -f .secscan/summary.md ]; then
+            cat .secscan/summary.md >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Upload SARIF to GitHub Code Scanning
+        if: always() && hashFiles('.secscan/results.sarif') != ''
+        uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3 # v4
+        with:
+          sarif_file: .secscan/results.sarif
+
+  demo-block:
+    name: Demo Block Verification
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Build secscan-gate container image
+        run: docker build -f docker/Dockerfile -t secscan-gate:ci .
+
+      - name: Verify gate blocks vulnerable app + runtime fake secret
+        run: |
+          set -euo pipefail
+          DEMO_DIR=$(mktemp -d)
+          OUT_DIR=$(mktemp -d)
+          trap 'rm -rf "$DEMO_DIR" "$OUT_DIR"' EXIT
+          chmod 755 "$DEMO_DIR"
+          chmod 777 "$OUT_DIR"
+
+          cp -R tests/fixtures/vulnerable-app/. "$DEMO_DIR/"
+          python3 tests/helpers/fake_secret.py "$DEMO_DIR"
+
+          set +e
+          docker run --rm \
+            -v "$DEMO_DIR:/src:ro" \
+            -v "$OUT_DIR:/out" \
+            secscan-gate:ci scan /src --mode ci --out /out
+          EXIT_CODE=$?
+          set -e
+
+          if [ -f "$OUT_DIR/summary.md" ]; then
+            cat "$OUT_DIR/summary.md" >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+          if [ "$EXIT_CODE" -ne 1 ]; then
+            echo "ERROR: Expected exit code 1 (blocked), got $EXIT_CODE" >&2
+            exit 1
+          fi
+
+          python3 - "$OUT_DIR/verdict.json" <<'PY'
+          import json
+          import sys
+
+          with open(sys.argv[1], "r", encoding="utf-8") as fh:
+              verdict = json.load(fh)
+
+          assert verdict["verdict"] == "block", f"Unexpected verdict: {verdict['verdict']}"
+          tools = {f["tool"] for f in verdict["findings"]}
+          expected = {"gitleaks", "trivy", "sast"}
+          missing = expected - tools
+          assert not missing, f"Expected findings from all three tools {expected}, missing: {missing}"
+          print("Verified demo-block: exit=1 and findings reported by", sorted(tools))
+          PY

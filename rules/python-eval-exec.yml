@@ -1,0 +1,14 @@
+rules:
+  - id: python-eval-exec
+    languages:
+      - python
+    severity: ERROR
+    message: >-
+      Avoid dynamic code execution with eval() or exec(); use ast.literal_eval()
+      or explicit parsing instead.
+    metadata:
+      category: security
+      cwe: "CWE-95: Improper Neutralization of Directives in Dynamically Evaluated Code"
+    pattern-either:
+      - pattern: eval(...)
+      - pattern: exec(...)
